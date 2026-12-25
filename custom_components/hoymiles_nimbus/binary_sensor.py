@@ -47,6 +47,7 @@ class HoymilesStationOnlineSensor(BinarySensorEntity):
         self._attr_icon = "mdi:lan-connect"
         self._state = None
         self._dtu_count = 0
+        self._offline_streak = 0
 
     @property
     def is_on(self):
@@ -58,6 +59,7 @@ class HoymilesStationOnlineSensor(BinarySensorEntity):
         """Return additional state attributes."""
         return {
             "dtu_count": self._dtu_count,
+            "offline_streak": self._offline_streak,
         }
 
     async def async_update(self):
@@ -73,15 +75,24 @@ class HoymilesStationOnlineSensor(BinarySensorEntity):
             
             # Check if all DTUs are connected
             if not dtus:
-                self._state = False
+                all_online = False
                 _LOGGER.debug(f"Station {self._sid}: No DTUs found")
             else:
-                self._state = all(dtu.get('connect', False) for dtu in dtus)
+                all_online = all(dtu.get('connect', False) for dtu in dtus)
                 online_count = sum(1 for dtu in dtus if dtu.get('connect', False))
                 _LOGGER.debug(
                     f"Station {self._sid}: {online_count}/{len(dtus)} DTUs online. "
-                    f"Fully online: {self._state}"
+                    f"Raw fully online: {all_online}"
                 )
+
+            if all_online:
+                self._offline_streak = 0
+                self._state = True
+            else:
+                self._offline_streak += 1
+                # Require 2 consecutive offline polls to avoid transient cloud blips
+                if self._state is None or self._offline_streak >= 2:
+                    self._state = False
                 
         except Exception as e:
             _LOGGER.warning(f"Failed to update DTU status for station {self._sid}: {e}")
